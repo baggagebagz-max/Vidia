@@ -1,0 +1,23 @@
+import os
+import runpy
+import sys
+
+from huggingface_hub import snapshot_download
+
+
+def _require_env(name):
+    value = (os.environ.get(name) or "").strip()
+    if not value:
+        raise RuntimeError(f"Missing required Space secret: {name}")
+    return value
+
+
+code_folder = _require_env("CODE_DIR")
+snapshot = snapshot_download(
+    repo_id=_require_env("CODE_REPO"),
+    token=_require_env("HF_TOKEN"),
+    allow_patterns=[f"{code_folder}/*"],
+)
+code_dir = os.path.join(snapshot, code_folder)
+sys.path.insert(0, code_dir)
+runpy.run_path(os.path.join(code_dir, "app.py"), run_name="__main__")
