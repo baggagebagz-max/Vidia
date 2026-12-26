@@ -1,23 +1,90 @@
-import os
-import runpy
-import sys
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Image-to-Video Generator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #0f172a; color: #f8fafc; }
+    .card { background: #1e293b; padding: 24px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+    h2 { margin-top: 0; color: #38bdf8; }
+    label { display: block; margin-top: 15px; font-weight: 600; font-size: 14px; }
+    input, textarea, button { width: 100%; margin-top: 6px; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; box-sizing: border-box; }
+    button { background: #0284c7; border: none; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 20px; }
+    button:hover { background: #0369a1; }
+    button:disabled { background: #475569; cursor: not-allowed; }
+    #status { margin-top: 15px; font-size: 13px; color: #fbbf24; white-space: pre-wrap; word-break: break-word; }
+    video { width: 100%; margin-top: 20px; border-radius: 8px; display: none; background: black; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>🎬 AI Image-to-Video</h2>
+    
+    <label>1. Hugging Face Token (Read)</label>
+    <input type="password" id="hfToken" placeholder="hf_xxxxxxxxxxxxxxxxx" />
 
-from huggingface_hub import snapshot_download
+    <label>2. Upload Picture</label>
+    <input type="file" id="imageInput" accept="image/*" />
 
+    <label>3. Motion Prompt</label>
+    <textarea id="promptInput" rows="3" placeholder="Example: Cinematic slow motion, wind blowing through hair, high quality"></textarea>
 
-def _require_env(name):
-    value = (os.environ.get(name) or "").strip()
-    if not value:
-        raise RuntimeError(f"Missing required Space secret: {name}")
-    return value
+    <button id="generateBtn">Generate Video</button>
+    <div id="status"></div>
+    <video id="outputVideo" controls loop autoplay></video>
+  </div>
 
+  <script type="module">
+    import { Client } from "https://esm.sh";
 
-code_folder = _require_env("CODE_DIR")
-snapshot = snapshot_download(
-    repo_id=_require_env("CODE_REPO"),
-    token=_require_env("HF_TOKEN"),
-    allow_patterns=[f"{code_folder}/*"],
-)
-code_dir = os.path.join(snapshot, code_folder)
-sys.path.insert(0, code_dir)
-runpy.run_path(os.path.join(code_dir, "app.py"), run_name="__main__")
+    const btn = document.getElementById("generateBtn");
+    const status = document.getElementById("status");
+    const videoEl = document.getElementById("outputVideo");
+
+    btn.addEventListener("click", async () => {
+      const hfToken = document.getElementById("hfToken").value.trim();
+      const imageFile = document.getElementById("imageInput").files[0];
+      const prompt = document.getElementById("promptInput").value.trim();
+
+      if (!hfToken || !imageFile || !prompt) {
+        status.textContent = "⚠️ Please enter your HF Token, Image, and Prompt.";
+        return;
+      }
+
+      btn.disabled = true;
+      videoEl.style.display = "none";
+      status.textContent = "⏳ Connecting to Hugging Face Space...";
+
+      try {
+        const client = await Client.connect("AST-1320/Wan-2.2-14B-Image-to-Video-Lightning", {
+          hf_token: hfToken
+        });
+
+        const apiInfo = await client.view_api();
+        const namedKeys = Object.keys(apiInfo.named_endpoints || {});
+        const unnamedKeys = Object.keys(apiInfo.unnamed_endpoints || {});
+        const targetEndpoint = namedKeys[0] || (unnamedKeys[0] ? Number(unnamedKeys[0]) : "/predict");
+
+        status.textContent = `🚀 Connected! Calling endpoint (${targetEndpoint})...\nGenerating video (takes 1–2 mins)...`;
+
+        const result = await client.predict(targetEndpoint, [imageFile, prompt]);
+        const videoData = Array.isArray(result.data) ? result.data[0] : result.data;
+        const videoUrl = videoData?.url || videoData?.video?.url || videoData;
+
+        if (videoUrl) {
+          videoEl.src = videoUrl;
+          videoEl.style.display = "block";
+          status.textContent = "✅ Video ready!";
+        } else {
+          status.textContent = "⚠️ Unexpected output format:\n" + JSON.stringify(result.data, null, 2);
+        }
+      } catch (err) {
+        status.textContent = "❌ Error: " + (err.message || err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
